@@ -2123,10 +2123,8 @@
   const STORAGE_BUCKET = 'mjt-assets';
 
   const IS_SB_CONFIGURED =
-    SUPABASE_URL.startsWith('https://uzxzrkdvccjrsblmemfh.supabase.co') &&
-    !SUPABASE_URL.includes('https://uzxzrkdvccjrsblmemfh.supabase.co') &&
-    SUPABASE_ANON_KEY.length > 20 &&
-    !SUPABASE_ANON_KEY.includes('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV6eHpya2R2Y2NqcnNibG1lbWZoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgyNjExNjUsImV4cCI6MjExMzgzNzE2NX0.ty93EjXVqtHmXfyIWiMgX__mAtFOcLTiUfodajPYo0c') &&
+    Boolean(SUPABASE_URL && SUPABASE_URL.startsWith('https://')) &&
+    Boolean(SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.length > 20) &&
     typeof window.supabase !== 'undefined';
 
   const sb = IS_SB_CONFIGURED
