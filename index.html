@@ -1203,7 +1203,7 @@
 <div class="modal-backdrop" id="pfModal">
   <div class="modal-card">
     <div class="modal-head">
-      <h3>Tambah Kartu Portofolio</h3>
+      <h3 id="pfModalTitle">Tambah Kartu Portofolio</h3>
       <button type="button" class="modal-close" data-close="pfModal">&times;</button>
     </div>
     <div class="modal-body">
@@ -1675,6 +1675,9 @@
         <div class="pf-thumb">
           <img src="${escapeAttr(item.img)}" alt="${escapeAttr(item.title)}" />
           <div class="img-controls overlay-top" style="${isAdmin ? 'display:flex' : ''}">
+            <button type="button" class="ic-btn" data-edit-pf="${escapeAttr(item.id)}">Edit</button>
+            <button type="button" class="ic-btn" data-upload-pf="${escapeAttr(item.id)}">Upload</button>
+            <button type="button" class="ic-btn url" data-url-pf="${escapeAttr(item.id)}">URL</button>
             <button type="button" class="ic-btn del" data-del-pf="${escapeAttr(item.id)}">Hapus</button>
           </div>
           <span class="pf-badge">${escapeHtml(item.category)}</span>
@@ -2584,6 +2587,250 @@
         window.print();
         setTimeout(() => document.body.classList.remove('printing-proposal'), 400);
       }, 150);
+    });
+  }
+
+
+  /* ==================== EDIT, UPLOAD & GANTI URL KARTU PORTOFOLIO ==================== */
+  let editingPfId = null;
+  let pendingPfImgId = null;
+  let pendingPfUrlId = null;
+
+  const pfFileInput = document.createElement('input');
+  pfFileInput.type = 'file';
+  pfFileInput.accept = 'image/*';
+  pfFileInput.className = 'hidden-file';
+  document.body.appendChild(pfFileInput);
+
+  function openPfModalForAdd(){
+    editingPfId = null;
+    const t = document.getElementById('pfModalTitle');
+    if (t) t.textContent = 'Tambah Kartu Portofolio';
+    document.getElementById('pfTitle').value = '';
+    document.getElementById('pfCat').value = 'Engineering';
+    document.getElementById('pfLoc').value = '';
+    document.getElementById('pfDesc').value = '';
+    document.getElementById('pfImgUrl').value = '';
+    openModal('pfModal');
+  }
+
+  function openPfModalForEdit(id){
+    const item = state.portfolio.find(p => p.id === id);
+    if (!item) return;
+    editingPfId = id;
+    const t = document.getElementById('pfModalTitle');
+    if (t) t.textContent = 'Edit Kartu Portofolio';
+    document.getElementById('pfTitle').value = item.title || '';
+    document.getElementById('pfCat').value = item.category || 'Engineering';
+    document.getElementById('pfLoc').value = item.location || '';
+    document.getElementById('pfDesc').value = item.desc || '';
+    document.getElementById('pfImgUrl').value = (item.img && !item.img.startsWith('data:')) ? item.img : '';
+    openModal('pfModal');
+  }
+
+  // Re-bind add buttons so they reset editingPfId cleanly
+  ['addPortfolioBtn', 'openAddPfToolbar'].forEach(btnId => {
+    const oldBtn = document.getElementById(btnId);
+    if (!oldBtn) return;
+    const nb = oldBtn.cloneNode(true);
+    oldBtn.parentNode.replaceChild(nb, oldBtn);
+    nb.addEventListener('click', openPfModalForAdd);
+  });
+
+  // Replace Save button to support both CREATE and UPDATE (+ Supabase upsert)
+  const oldSavePf = document.getElementById('savePfBtn');
+  if (oldSavePf) {
+    const newSavePf = oldSavePf.cloneNode(true);
+    oldSavePf.parentNode.replaceChild(newSavePf, oldSavePf);
+    newSavePf.addEventListener('click', async () => {
+      const title = (document.getElementById('pfTitle')?.value || '').trim();
+      const category = document.getElementById('pfCat')?.value || 'Engineering';
+      const location = (document.getElementById('pfLoc')?.value || '').trim() || 'Gresik, Jawa Timur';
+      const desc = (document.getElementById('pfDesc')?.value || '').trim();
+      const url = (document.getElementById('pfImgUrl')?.value || '').trim();
+      if (!title) { toast('Judul proyek wajib diisi.', true); return; }
+
+      const catImgMap = {
+        Engineering: DEFAULT_IMAGES.tileImg0,
+        Chemical: DEFAULT_IMAGES.tileImg1,
+        Networking: DEFAULT_IMAGES.tileImg2,
+        Konstruksi: DEFAULT_IMAGES.tileImg3
+      };
+
+      let savedItem = null;
+      if (editingPfId) {
+        const idx = state.portfolio.findIndex(p => p.id === editingPfId);
+        if (idx !== -1) {
+          state.portfolio[idx] = {
+            ...state.portfolio[idx],
+            title,
+            category,
+            location,
+            desc: desc || state.portfolio[idx].desc,
+            img: url || state.portfolio[idx].img || catImgMap[category]
+          };
+          savedItem = state.portfolio[idx];
+        }
+      } else {
+        savedItem = {
+          id: 'pf-' + Date.now(),
+          title,
+          category,
+          location,
+          desc: desc || 'Dokumentasi pengerjaan proyek oleh tim CV. Mustofa Jaya Teknik.',
+          img: url || catImgMap[category]
+        };
+        state.portfolio.unshift(savedItem);
+      }
+
+      saveState();
+      renderPortfolio();
+      closeModal('pfModal');
+
+      if (sb && sbSession && savedItem) {
+        setSyncStatus('saving', 'Menyimpan portofolio...');
+        const { error } = await sb.from('portfolio').upsert({
+          id: savedItem.id,
+          title: savedItem.title,
+          category: savedItem.category,
+          location: savedItem.location,
+          description: savedItem.desc || '',
+          img_url: savedItem.img || ''
+        }, { onConflict: 'id' });
+        if (error) {
+          toast('Gagal simpan ke Supabase: ' + error.message, true);
+          setSyncStatus('live', 'Supabase Terhubung');
+        } else {
+          setSyncStatus('live', 'Tersimpan di Supabase');
+          toast(editingPfId ? 'Kartu portofolio diperbarui di Supabase.' : 'Kartu portofolio ditambahkan ke Supabase.');
+        }
+      } else {
+        toast(editingPfId ? 'Kartu portofolio diperbarui.' : 'Kartu portofolio ditambahkan.');
+      }
+      editingPfId = null;
+    });
+  }
+
+  // Handle Edit / Upload / URL clicks on portfolio cards
+  document.addEventListener('click', e => {
+    const editBtn = e.target.closest('[data-edit-pf]');
+    if (editBtn) {
+      e.stopPropagation();
+      openPfModalForEdit(editBtn.getAttribute('data-edit-pf'));
+      return;
+    }
+    const upPf = e.target.closest('[data-upload-pf]');
+    if (upPf) {
+      e.stopPropagation();
+      pendingPfImgId = upPf.getAttribute('data-upload-pf');
+      pfFileInput.value = '';
+      pfFileInput.click();
+      return;
+    }
+    const urlPf = e.target.closest('[data-url-pf]');
+    if (urlPf) {
+      e.stopPropagation();
+      pendingPfUrlId = urlPf.getAttribute('data-url-pf');
+      pendingImgTarget = null;
+      const cur = state.portfolio.find(p => p.id === pendingPfUrlId);
+      document.getElementById('imgUrlInput').value = (cur && cur.img && !cur.img.startsWith('data:')) ? cur.img : '';
+      openModal('urlModal');
+    }
+  });
+
+  // Upload photo directly for a portfolio card
+  pfFileInput.addEventListener('change', async () => {
+    const file = pfFileInput.files && pfFileInput.files[0];
+    if (!file || !pendingPfImgId) return;
+    const item = state.portfolio.find(p => p.id === pendingPfImgId);
+    if (!item) return;
+
+    if (sb && sbSession) {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `portfolio/${item.id}_${Date.now()}_${safeName}`;
+      setSyncStatus('saving', 'Upload foto portofolio...');
+      try {
+        const { error: upErr } = await sb.storage
+          .from(STORAGE_BUCKET)
+          .upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' });
+        if (upErr) throw upErr;
+        const { data: pubData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+        item.img = pubData.publicUrl;
+        await sb.from('portfolio').upsert({
+          id: item.id,
+          title: item.title,
+          category: item.category,
+          location: item.location,
+          description: item.desc || '',
+          img_url: item.img
+        }, { onConflict: 'id' });
+        saveState();
+        renderPortfolio();
+        setSyncStatus('live', 'Foto tersimpan di Supabase');
+        toast('Foto portofolio berhasil diunggah ke Supabase.');
+      } catch (err) {
+        toast('Upload gagal: ' + (err.message || err), true);
+        setSyncStatus('live', 'Supabase Terhubung');
+      }
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        item.img = reader.result;
+        saveState();
+        renderPortfolio();
+        toast('Foto portofolio diperbarui (lokal).');
+      };
+      reader.readAsDataURL(file);
+    }
+    pendingPfImgId = null;
+  });
+
+  // Unified #urlModal Apply handler for BOTH spotlight tiles & portfolio cards
+  const _oldApplyUrl = document.getElementById('applyUrlBtn');
+  if (_oldApplyUrl) {
+    const _newApplyUrl = _oldApplyUrl.cloneNode(true);
+    _oldApplyUrl.parentNode.replaceChild(_newApplyUrl, _oldApplyUrl);
+    _newApplyUrl.addEventListener('click', async () => {
+      const url = (document.getElementById('imgUrlInput')?.value || '').trim();
+      if (!url) { toast('Masukkan URL gambar yang valid.', true); return; }
+
+      if (pendingPfUrlId) {
+        const item = state.portfolio.find(p => p.id === pendingPfUrlId);
+        if (!item) return;
+        item.img = url;
+        saveState();
+        renderPortfolio();
+        closeModal('urlModal');
+        if (sb && sbSession) {
+          await sb.from('portfolio').upsert({
+            id: item.id,
+            title: item.title,
+            category: item.category,
+            location: item.location,
+            description: item.desc || '',
+            img_url: item.img
+          }, { onConflict: 'id' });
+          setSyncStatus('live', 'Tersimpan di Supabase');
+        }
+        toast('URL foto portofolio diterapkan.');
+        pendingPfUrlId = null;
+      } else if (pendingImgTarget) {
+        state.images[pendingImgTarget] = url;
+        const img = document.getElementById(pendingImgTarget);
+        if (img) img.src = url;
+        saveState();
+        closeModal('urlModal');
+        if (sb && sbSession) {
+          await sb.from('settings').upsert({
+            key: 'img:' + pendingImgTarget,
+            value: url,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'key' });
+          setSyncStatus('live', 'Tersimpan di Supabase');
+        }
+        toast('URL gambar diterapkan.');
+        pendingImgTarget = null;
+      }
     });
   }
 
